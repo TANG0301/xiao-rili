@@ -616,7 +616,7 @@ $('gForm').addEventListener('submit',e=>{e.preventDefault();tryCode($('gCode').v
 $('syncNow').onclick=()=>{if(fdb){fdb.disableNetwork().then(()=>fdb.enableNetwork());setSync('同步中…')}};
 $('logout').onclick=()=>{unsub.forEach(f=>f());unsub=[];code='';ls.set('xr-code','');$('gCode').value='';showGate('请输入新的家庭密码')};
 {const c=ls.get('xr-cache',null);if(c){days=c.days||{};notes=c.notes||{};cfg={...cfg,...(c.cfg||{})};render()}}
-{const m=location.hash.match(/k=([a-z0-9-]+)/i);if(m){$('gCode').value=m[1];history.replaceState(null,'',location.pathname)}}
+{const m=location.hash.match(/k=([a-z0-9-]+)/i);if(m&&norm(m[1])!==code){$('gCode').value=m[1];code=''}}
 if(!FB||!window.firebase){setSync(FB?'⚠ 载入失败，请检查网络':'尚未连接资料库（config.js 未设定）')}
 else{
   firebase.initializeApp(FB);fdb=firebase.firestore();
