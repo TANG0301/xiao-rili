@@ -139,7 +139,7 @@ body.lock{overflow:hidden}
 .gbox h2{margin:10px 0 4px;font-size:26px}
 .gbox p{margin:0 0 16px;color:var(--mute)}
 .gbox form{display:flex;flex-direction:column;gap:10px}
-.gbox input{height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);text-align:center;font-size:22px;letter-spacing:.2em}
+.gbox input{height:52px;border-radius:12px;border:1px solid var(--line);background:var(--card);text-align:center;font-size:20px;letter-spacing:.05em}
 #sync button{background:none;border:0;color:inherit;text-decoration:underline;font-size:13px;padding:0 4px;min-height:32px}
 .todo{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin:0 6px 16px}
 .todo h3{margin:0;font-size:18px}
@@ -292,7 +292,7 @@ body.lock{overflow:hidden}
   <img src="icon-192.png" alt="" width="72" height="72">
   <h2>小日历</h2>
   <p id="gMsg">请输入家庭密码</p>
-  <form id="gForm"><input id="gCode" inputmode="numeric" autocomplete="off" placeholder="家庭密码" aria-label="家庭密码"><button class="btn" id="gBtn">进入</button></form>
+  <form id="gForm"><input id="gCode" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="家庭密码" aria-label="家庭密码"><button class="btn" id="gBtn">进入</button></form>
 </div></div>
 
 <div class="toast hide" id="toast" role="status"><span id="tMsg"></span><button id="tUndo">复原</button></div>
@@ -301,6 +301,8 @@ body.lock{overflow:hidden}
   <div class="alert"><div class="big" id="aT">今日已额满</div><p id="aM"></p><button class="btn" id="aOk">知道了</button></div>
 </div>
 
+<script src="lib/firebase-app-compat.js"></script>
+<script src="lib/firebase-firestore-compat.js"></script>
 <script src="config.js"></script>
 <script>
 {
@@ -579,53 +581,50 @@ function start(d){
 }
 start({});
 
-/* ---------- sync with Google Sheet ---------- */
-const API=(window.APP_CONFIG&&window.APP_CONFIG.api)||'';
-let code=ls.get('xr-code',''),queue=ls.get('xr-queue',[]),flushing=false,lastSync=ls.get('xr-last',0);
-function setSync(t,ok){$('sync').textContent=t;if(ok!==undefined){const b=document.createElement('button');b.textContent='重新同步';b.onclick=pull;if(!ok)$('sync').append(' ',b)}
+/* ---------- sync (Firebase Firestore) ---------- */
+const FB=(window.APP_CONFIG&&window.APP_CONFIG.firebase)||null;
+let code=ls.get('xr-code',''),fdb=null,unsub=[],lastSync=0;
+const fam=()=>fdb.collection('families').doc(code);
+function setSync(t){$('sync').textContent=t;
   $('syncInfo').textContent=lastSync?'上次同步：'+new Date(lastSync).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'还没有同步过'}
-function applyOps(ops){for(const o of ops){const tgt=o.col==='days'?days:o.col==='notes'?notes:null;
-  if(o.col==='config'){if(o.data)cfg={...cfg,...o.data}}else if(tgt){if(o.data)tgt[o.id]=o.data;else delete tgt[o.id]}}}
-function apply(d){
-  days=d.days||{};notes=d.notes||{};const c=(d.config||{}).main;
-  if(c)cfg={weekly:c.weekly||[],cap:c.cap||4,favs:c.favs||[],lunar:c.lunar||[]};
-  applyOps(queue);
-  ls.set('xr-cache',{days,notes,cfg});render();
+function push(ops){
+  ls.set('xr-cache',{days,notes,cfg});
+  if(!fdb||!code)return;
+  for(const o of ops){const r=fam().collection(o.col).doc(o.id);
+    (o.data?r.set(o.data):r.delete()).catch(e=>flash('保存失败：'+(e.message||'')))}
 }
-async function call(body){
-  const r=await fetch(API+(body?'':'?code='+encodeURIComponent(code)+'&t='+Date.now()),body?{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)}:{cache:'no-store'});
-  const j=await r.json();if(!j.ok){const e=new Error(j.error||'error');e.code=j.error;throw e}return j;
-}
-function fail(e){if(e.code==='code'){code='';ls.set('xr-code','');showGate('密码错误或已更换，请重新输入');return}
-  setSync(navigator.onLine?'⚠ 暂时连不上，资料已存在手机，稍后自动同步':'⚠ 离线中，资料已存在手机，连网后自动同步',false)}
-async function pull(){
-  if(!API||!code)return;
-  if(queue.length)return flush();
-  setSync('同步中…');
-  try{const j=await call();lastSync=Date.now();ls.set('xr-last',lastSync);apply(j.data);setSync('✓ 已同步',true)}catch(e){fail(e)}
-}
-function push(ops){queue.push(...ops);ls.set('xr-queue',queue);ls.set('xr-cache',{days,notes,cfg});flush()}
-async function flush(){
-  if(flushing||!queue.length||!API||!code)return;flushing=true;const batch=queue.slice();setSync('保存中…');
-  try{const j=await call({code,ops:batch});queue=queue.slice(batch.length);ls.set('xr-queue',queue);lastSync=Date.now();ls.set('xr-last',lastSync);apply(j.data);setSync('✓ 已同步',true)}
-  catch(e){fail(e)}
-  flushing=false;if(queue.length&&navigator.onLine)setTimeout(flush,8000);
+function listen(){
+  unsub.forEach(f=>f());unsub=[];
+  const mark=snap=>{if(!snap.metadata.fromCache){lastSync=Date.now();setSync('✓ 已同步')}else setSync(navigator.onLine?'同步中…':'⚠ 离线中，资料存在手机，连网后自动同步')};
+  const col=(name,set)=>unsub.push(fam().collection(name).onSnapshot({includeMetadataChanges:true},snap=>{
+    const n={};snap.docs.forEach(d=>n[d.id]=d.data());set(n);ls.set('xr-cache',{days,notes,cfg});render();mark(snap)},e=>setSync('同步出错：'+(e.code||e.message))));
+  col('days',n=>days=n);col('notes',n=>notes=n);
+  col('config',n=>{const c=n.main;if(c)cfg={weekly:c.weekly||[],cap:c.cap||4,favs:c.favs||[],lunar:c.lunar||[]}});
 }
 function showGate(msg){$('gate').classList.remove('hide');$('gMsg').textContent=msg||'请输入家庭密码';setTimeout(()=>$('gCode').focus(),100)}
-$('gForm').addEventListener('submit',async e=>{e.preventDefault();const v=$('gCode').value.trim();if(!v)return;
-  $('gBtn').disabled=true;$('gMsg').textContent='验证中…';const old=code;code=v;
-  try{const j=await call();ls.set('xr-code',v);lastSync=Date.now();ls.set('xr-last',lastSync);$('gate').classList.add('hide');apply(j.data);setSync('✓ 已同步',true);flush()}
-  catch(err){code=old;$('gMsg').textContent=err.code==='code'?'密码不对，请再试一次':'连不上网络，请确认后再试'}
-  $('gBtn').disabled=false});
-$('syncNow').onclick=pull;
-$('logout').onclick=()=>{code='';ls.set('xr-code','');$('gCode').value='';showGate('请输入新的家庭密码')};
-addEventListener('online',()=>{flush();pull()});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)pull()});
-setInterval(()=>{if(!document.hidden)pull()},30000);
-{const c=ls.get('xr-cache',null);if(c){days=c.days||{};notes=c.notes||{};cfg={...cfg,...(c.cfg||{})};applyOps([]);render()}}
-if(!API)setSync('尚未连接资料表（config.js 未设定）',false);
-else if(!code)showGate();
-else{setSync('同步中…');pull()}
+const norm=v=>v.toLowerCase().replace(/[^a-z0-9]/g,'');
+async function tryCode(v){
+  v=norm(v);if(v.length<10){$('gMsg').textContent='密码不对，请再试一次';return false}
+  $('gBtn').disabled=true;$('gMsg').textContent='验证中…';
+  try{const d=await fdb.collection('families').doc(v).collection('config').doc('main').get({source:'server'});
+    if(!d.exists){$('gMsg').textContent='密码不对，请再试一次';return false}
+    code=v;ls.set('xr-code',v);$('gate').classList.add('hide');listen();return true}
+  catch(e){$('gMsg').textContent='连不上网络，请确认后再试';return false}
+  finally{$('gBtn').disabled=false}
+}
+$('gForm').addEventListener('submit',e=>{e.preventDefault();tryCode($('gCode').value)});
+$('syncNow').onclick=()=>{if(fdb){fdb.disableNetwork().then(()=>fdb.enableNetwork());setSync('同步中…')}};
+$('logout').onclick=()=>{unsub.forEach(f=>f());unsub=[];code='';ls.set('xr-code','');$('gCode').value='';showGate('请输入新的家庭密码')};
+{const c=ls.get('xr-cache',null);if(c){days=c.days||{};notes=c.notes||{};cfg={...cfg,...(c.cfg||{})};render()}}
+{const m=location.hash.match(/k=([a-z0-9-]+)/i);if(m){$('gCode').value=m[1];history.replaceState(null,'',location.pathname)}}
+if(!FB||!window.firebase){setSync(FB?'⚠ 载入失败，请检查网络':'尚未连接资料库（config.js 未设定）')}
+else{
+  firebase.initializeApp(FB);fdb=firebase.firestore();
+  fdb.enablePersistence({synchronizeTabs:true}).catch(()=>{});
+  if(code){setSync('同步中…');listen()}
+  else if($('gCode').value)tryCode($('gCode').value).then(ok=>{if(!ok)showGate($('gMsg').textContent)});
+  else showGate();
+}
 if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 }
 </script>

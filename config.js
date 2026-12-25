@@ -1,2 +1,2 @@
-// 资料表连线网址（Google Apps Script 部署后的网址）
-window.APP_CONFIG = { api: '' };
+// Firebase 连线设定（不是密码，可以公开）
+window.APP_CONFIG = { firebase: null };
