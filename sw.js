@@ -1,5 +1,5 @@
 // 离线可用：先拿网络上的最新版，连不上时用手机里的备份
-const C='xr-v3';
+const C='xr-v4';
 const FILES=['./','index.html','config.js','manifest.webmanifest','icon-192.png','icon-512.png','apple-touch-icon.png','lib/firebase-app-compat.js','lib/firebase-firestore-compat.js'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)));self.skipWaiting()});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))));self.clients.claim()});
