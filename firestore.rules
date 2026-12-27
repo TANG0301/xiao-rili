@@ -1,5 +1,5 @@
 rules_version = '2';
-service cloud_firestore {
+service cloud.firestore {
   match /databases/{database}/documents {
     // 只有知道家庭密码（资料夹名称）的人才能读写；无法列出其他家庭
     match /families/{fid}/{col}/{doc} {
