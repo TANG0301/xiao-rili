@@ -71,9 +71,20 @@ main{padding:14px 10px calc(96px + env(safe-area-inset-bottom))}
 .legend i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:5px}
 .list{margin:22px 6px 0}
 .list h3,.sec h3{font-size:18px;margin:0 0 8px}
-.row{display:flex;gap:12px;align-items:center;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
+.row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--line);cursor:pointer}
 .row .dt{width:58px;flex:none;font-weight:700}
 .row .dt small{display:block;font-weight:400;color:var(--mute);font-size:13px}
+.row .dt.od,.row .dt.od small{color:var(--warn)}
+.row .bd{flex:1;display:flex;flex-direction:column;gap:6px}
+.row .top2{display:flex;align-items:center;gap:8px}
+.row .top2 .chips{flex:1}
+.row .tl .nt{padding:2px 0;border-top:0}
+.row .tl .nt input[type=checkbox]{margin:8px 6px 8px 0}
+.nadd2{display:flex;flex-direction:column;gap:6px;margin-bottom:6px}
+.nadd2 .r1,.nadd2 .r2{display:flex;gap:6px}
+.nadd2 input{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--card);padding:0 10px;font-size:16px;min-width:0}
+.nadd2 input[type=date]{flex:1.4}.nadd2 input[type=time]{flex:1}
+.nadd2 input[type=text]{flex:1}
 .row .tot{flex:none;margin-left:auto;font-size:14px;color:var(--mute);white-space:nowrap}
 .row .tot.f{color:var(--warn);font-weight:700}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -186,12 +197,6 @@ body.lock{overflow:hidden}
   <div id="banner" class="banner hide"></div>
 
   <section id="v-cal">
-    <div class="todo">
-      <h3 id="tdT">今天</h3>
-      <p class="sub" id="tdS"></p>
-      <div id="tdL"></div>
-      <form class="nadd" data-nf="today"><input type="time" aria-label="时间（可不填）"><input type="text" placeholder="今天要做什么…" aria-label="备忘内容" maxlength="80" enterkeyhint="done"><button class="btn">记下</button></form>
-    </div>
     <div class="mon">
       <button class="ib" id="prev" aria-label="上个月">‹</button>
       <h2><span id="mtitle"></span><span id="lsub"></span></h2>
@@ -208,6 +213,10 @@ body.lock{overflow:hidden}
     </div>
     <div class="list">
       <h3>接下来的安排</h3>
+      <form class="nadd2" data-nf="list">
+        <div class="r1"><input type="date" id="laD" aria-label="日期"><input type="time" aria-label="时间（可不填）"></div>
+        <div class="r2"><input type="text" placeholder="新增待办，例如：拿快递" aria-label="待办内容" maxlength="80" enterkeyhint="done"><button class="btn">记下</button></div>
+      </form>
       <div id="upcoming"></div>
     </div>
   </section>
@@ -369,7 +378,7 @@ function guard(k,add){
 }
 
 /* ---------- render ---------- */
-function render(){renderToday();renderCal();renderUp();renderSheet();renderSet()}
+function render(){renderCal();renderUp();renderSheet();renderSet()}
 
 /* ---------- memos ---------- */
 const dayNotes=k=>Object.entries(notes).filter(([,n])=>n.date===k).map(([id,n])=>({id,...n})).sort((a,b)=>(a.time||'99')<(b.time||'99')?-1:(a.time||'99')>(b.time||'99')?1:(a.at||0)-(b.at||0));
@@ -380,15 +389,6 @@ function noteHTML(k){
   return list.length?list.map(n=>{const late=k===t&&!n.done&&n.time&&n.time<hm;
     return '<div class="nt'+(n.done?' done':'')+(late?' late':'')+(n.id===nextId?' next':'')+'"><input type="checkbox" data-nd="'+esc(n.id)+'"'+(n.done?' checked':'')+' aria-label="完成 '+esc(n.text)+'"><span class="tm">'+esc(n.time||'')+'</span><span class="tx">'+esc(n.text)+'</span><button class="del" data-nx="'+esc(n.id)+'" aria-label="删除 '+esc(n.text)+'">×</button></div>'}).join('')
     :'<div class="note">还没有备忘</div>';
-}
-function renderToday(){
-  const k=today(),l=lunar(k),e=ents(k),sh=isShut(k);
-  $('tdT').textContent='今天 '+fmt(k);
-  const bits=[];if(l)bits.push('农历'+l.m+l.ds);
-  if(sh)bits.push('不接待'+(info(k).why?'：'+info(k).why:''));
-  else if(e.length)bits.push('有客：'+e.map(x=>x.n+(x.c>1?'×'+x.c:'')).join('、'));
-  $('tdS').textContent=bits.join(' · ');
-  $('tdL').innerHTML=noteHTML(k);
 }
 async function saveNote(id,n){
   if(n)notes[id]=n;else delete notes[id];render();
@@ -430,17 +430,22 @@ function luCell(k){const l=lunar(k);if(!l)return '';
 
 function memoCell(k){const l=dayNotes(k).filter(n=>!n.done);if(!l.length)return '';
   return '<span class="mm">'+(l.length>1?l.length+'项备忘':'• '+esc(l[0].text))+'</span>'}
+function noteItems(k,showDone){
+  const t=today(),hm=nowHM(),list=dayNotes(k).filter(n=>showDone||!n.done);
+  return list.map(n=>{const late=!n.done&&(k<t||(k===t&&n.time&&n.time<hm));
+    return '<div class="nt'+(n.done?' done':'')+(late?' late':'')+'"><input type="checkbox" data-nd="'+esc(n.id)+'"'+(n.done?' checked':'')+' aria-label="完成 '+esc(n.text)+'"><span class="tm">'+esc(n.time||'')+'</span><span class="tx">'+esc(n.text)+'</span><button class="del" data-nx="'+esc(n.id)+'" aria-label="删除 '+esc(n.text)+'">×</button></div>'}).join('')}
 function renderUp(){
   const t=today();
-  const ks=[...new Set([...Object.keys(days),...Object.values(notes).map(n=>n.date)])].filter(k=>k>=t&&(ents(k).length||dayNotes(k).some(n=>!n.done)||isShut(k)&&(info(k).status==='closed'||info(k).why))).sort().slice(0,20);
+  const all=[...new Set([...Object.keys(days),...Object.values(notes).map(n=>n.date)])];
+  const ks=all.filter(k=>k>=t?(ents(k).length||dayNotes(k).length||isShut(k)&&(info(k).status==='closed'||info(k).why)):dayNotes(k).some(n=>!n.done)).sort().slice(0,40);
   $('upcoming').innerHTML=ks.length?ks.map(k=>{
-    const d=parse(k),sh=isShut(k),tot=total(k),full=!sh&&tot>=cfg.cap;
-    return '<div class="row" data-k="'+k+'" role="button" tabindex="0"><div class="dt">'+(d.getMonth()+1)+'/'+d.getDate()+'<small>周'+WK[d.getDay()]+'</small></div><div class="chips">'
-      +(sh?'<span class="chip w">不接待'+(info(k).why?'：'+esc(info(k).why):'')+'</span>':'')
-      +dayNotes(k).filter(n=>!n.done).map(n=>'<span class="chip n">'+(n.time?esc(n.time)+' ':'')+esc(n.text)+'</span>').join('')
-      +ents(k).map(e=>'<span class="chip">'+esc(e.n)+(e.c>1?' <b>×'+e.c+'</b>':'')+'</span>').join('')+'</div>'
-      +(tot?'<span class="tot'+(full?' f':'')+'">'+tot+'/'+cfg.cap+(full?' 满':'')+'</span>':'')+'</div>'}).join('')
-    :'<p class="note">还没有登记。点日历上的日期或右下角 + 开始。</p>';
+    const d=parse(k),sh=isShut(k),tot=total(k),full=!sh&&tot>=cfg.cap,past=k<t;
+    const chips=(sh&&!past?'<span class="chip w">不接待'+(info(k).why?'：'+esc(info(k).why):'')+'</span>':'')
+      +(past?'':ents(k).map(e=>'<span class="chip">'+esc(e.n)+(e.c>1?' <b>×'+e.c+'</b>':'')+'</span>').join(''));
+    const top=chips||(tot&&!past)?'<div class="top2"><div class="chips">'+chips+'</div>'+(tot&&!past?'<span class="tot'+(full?' f':'')+'">'+tot+'/'+cfg.cap+(full?' 满':'')+'</span>':'')+'</div>':'';
+    return '<div class="row" data-k="'+k+'" role="button" tabindex="0"><div class="dt'+(past?' od':'')+'">'+(k===t?'今天':(d.getMonth()+1)+'/'+d.getDate())+'<small>'+(past?(d.getMonth()+1)+'/'+d.getDate()+' 逾期':'周'+WK[d.getDay()])+'</small></div><div class="bd">'
+      +top+'<div class="tl">'+noteItems(k,!past)+'</div></div></div>'}).join('')
+    :'<p class="note">还没有安排。在上面新增待办，或点日历上的日期登记。</p>';
 }
 
 function openSheet(k,quick){
@@ -509,8 +514,8 @@ function snap(){}
 
 document.querySelector('nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(b.dataset.v)});
 $('grid').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)openSheet(b.dataset.k)});
-$('upcoming').addEventListener('click',e=>{const b=e.target.closest('[data-k]');if(b)openSheet(b.dataset.k)});
-$('upcoming').addEventListener('keydown',e=>{const b=e.target.closest('[data-k]');if(b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openSheet(b.dataset.k)}});
+$('upcoming').addEventListener('click',e=>{if(e.target.closest('[data-nd],[data-nx]'))return noteClick(e);const b=e.target.closest('[data-k]');if(b)openSheet(b.dataset.k)});
+$('upcoming').addEventListener('keydown',e=>{if(e.target.closest('input,button'))return;const b=e.target.closest('[data-k]');if(b&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openSheet(b.dataset.k)}});
 $('prev').onclick=()=>{cur.setMonth(cur.getMonth()-1);renderCal();snap()};
 $('next').onclick=()=>{cur.setMonth(cur.getMonth()+1);renderCal();snap()};
 $('tdy').onclick=()=>{cur=new Date();cur.setDate(1);renderCal();snap()};
@@ -529,12 +534,13 @@ $('whyQ').addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(!
 $('cm').onclick=()=>{addN=Math.max(1,addN-1);$('cv').textContent=addN};
 $('cp').onclick=()=>{addN=Math.min(50,addN+1);$('cv').textContent=addN};
 $('nmAdd').onclick=()=>{const v=$('nm').value;if(!v.trim()){$('nm').focus();return}if(addName(v))$('nm').value='';$('nm').focus()};
-$('tdL').addEventListener('click',noteClick);$('sNotes').addEventListener('click',noteClick);
+$('sNotes').addEventListener('click',noteClick);
 document.querySelectorAll('[data-nf]').forEach(f=>f.addEventListener('submit',e=>{e.preventDefault();
-  const [tm,tx]=f.querySelectorAll('input'),k=f.dataset.nf==='today'?today():sel;
+  const ins=[...f.querySelectorAll('input')],tx=ins.find(x=>x.type==='text'),tm=ins.find(x=>x.type==='time'),k=f.dataset.nf==='list'?($('laD').value||today()):sel;
   if(!tx.value.trim()){tx.focus();return}
   if(addNote(k,tm.value,tx.value)){tx.value='';tm.value='';toast('已记下')}}));
-setInterval(()=>renderToday(),60000);
+setInterval(()=>renderUp(),60000);
+$('laD').value=today();
 $('nm').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('nmAdd').click()}});
 $('quick').addEventListener('click',e=>{const b=e.target.closest('[data-q],[data-qd]');if(!b)return;
   if(b.dataset.q!=null)return addName(b.dataset.q);
